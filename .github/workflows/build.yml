@@ -21,7 +21,7 @@ jobs:
         shell: bash
         run: |
           if [ ! -f settings.gradle.kts ]; then
-            unzip -q OptiCore_OP13_P010_v2.80_Source.zip -d opticore-src
+            unzip -q OptiCore_OP13_P010_v2.80_Source (1).zip -d opticore-src
             echo 'PROJECT=opticore-src' >> "$GITHUB_ENV"
           else
             echo 'PROJECT=.' >> "$GITHUB_ENV"
