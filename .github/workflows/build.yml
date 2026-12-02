@@ -1,58 +1,105 @@
 name: Build OptiCore OP13 APK
+
 on:
   push:
     branches: [main, master]
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: ubuntu-24.04
+
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+
       - name: Locate source
         shell: bash
         run: |
-          if [ ! -f settings.gradle.kts ]; then
-            unzip -q OptiCore_OP13_P010_v2.80_Source (1).zip -d opticore-src
-            echo 'PROJECT=opticore-src' >> "$GITHUB_ENV"
+          if [ -f settings.gradle.kts ]; then
+            echo "PROJECT=." >> "$GITHUB_ENV"
           else
-            echo 'PROJECT=.' >> "$GITHUB_ENV"
+            shopt -s nullglob
+            archives=(OptiCore*.zip)
+
+            if [ "${#archives[@]}" -ne 1 ]; then
+              echo "Expected exactly one OptiCore source ZIP"
+              ls -la
+              exit 1
+            fi
+
+            echo "Extracting: ${archives[0]}"
+            unzip -q "${archives[0]}" -d opticore-src
+
+            test -f opticore-src/settings.gradle.kts
+            test -d opticore-src/app
+
+            echo "PROJECT=opticore-src" >> "$GITHUB_ENV"
           fi
+
       - name: Prepare Android SDK
         shell: bash
         run: |
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
           if [ ! -f "$SDK/platforms/android-35/android.jar" ] || [ ! -x "$SDK/build-tools/35.0.0/aapt2" ]; then
+
             SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+
             test -n "$SDKMANAGER"
+
             (set +o pipefail; yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses)
-            "$SDKMANAGER" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
+
+            "$SDKMANAGER" --sdk_root="$SDK" \
+              "platforms;android-35" \
+              "build-tools;35.0.0"
           fi
+
           test -f "$SDK/platforms/android-35/android.jar"
           test -x "$SDK/build-tools/35.0.0/aapt2"
+
           printf 'sdk.dir=%s\n' "$SDK" > "$PROJECT/local.properties"
+
       - name: Test high precision processing
         shell: bash
         run: |
           cd "$PROJECT"
+
           mkdir -p /tmp/opticore-tests
-          javac -d /tmp/opticore-tests app/src/main/java/org/x9s26u/rcam/{P010Png,PhotoMath}.java tests/P010Test.java
-          java -cp /tmp/opticore-tests org.x9s26u.rcam.P010Test /tmp/opticore-test.png
+
+          javac -d /tmp/opticore-tests \
+            app/src/main/java/org/x9s26u/rcam/P010Png.java \
+            app/src/main/java/org/x9s26u/rcam/PhotoMath.java \
+            tests/P010Test.java
+
+          java -cp /tmp/opticore-tests \
+            org.x9s26u.rcam.P010Test \
+            /tmp/opticore-test.png
+
       - name: Build APK
+        shell: bash
         run: |
           cd "$PROJECT"
           gradle --no-daemon :app:assembleDebug
-      - uses: actions/upload-artifact@v4
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: OptiCore-OP13-APK
           path: ${{ env.PROJECT }}/app/build/outputs/apk/debug/app-debug.apk
